@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>制作隐藏图 - 原图隐写查看器</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --bg1: #f8fafc;
+        --bg2: #eef2ff;
+        --ink: #0f172a;
+        --muted: #64748b;
+        --line: #e2e8f0;
+        --brand: #4f46e5;
+        --brand2: #6366f1;
+        --danger: #dc2626;
+        --ok: #15803d;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        color: var(--ink);
+        background: linear-gradient(160deg, var(--bg1), var(--bg2));
+      }
+      .wrap { max-width: 1040px; margin: 0 auto; padding: 28px 18px 52px; }
+      header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+      header h1 { font-size: 24px; margin: 0; letter-spacing: -0.02em; }
+      header p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+      .back {
+        color: var(--brand); text-decoration: none; font-size: 14px; font-weight: 600;
+        padding: 8px 12px; border-radius: 999px; background: #fff; border: 1px solid var(--line);
+      }
+      .grid { display: grid; grid-template-columns: 1.08fr 0.92fr; gap: 16px; }
+      .card {
+        background: #fff; border: 1px solid rgba(226, 232, 240, 0.9); border-radius: 18px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05); padding: 20px;
+      }
+      .card h2 { font-size: 16px; margin: 0 0 14px; }
+      label { display: block; font-size: 13px; font-weight: 650; margin: 14px 0 6px; }
+      label:first-of-type { margin-top: 0; }
+      .hint { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 5px 0 0; }
+      input[type="file"], input[type="text"], input[type="url"], input[type="password"] {
+        width: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px;
+        font: inherit; font-size: 13px; background: #f8fafc; color: var(--ink); outline: none;
+      }
+      input:focus { border-color: #a5b4fc; background: #fff; box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1); }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      button {
+        border: 0; border-radius: 12px; padding: 12px 16px; min-height: 44px; cursor: pointer;
+        font: inherit; font-size: 14px; font-weight: 700; color: #fff; background: var(--brand);
+        width: 100%; margin-top: 18px;
+      }
+      button:hover { background: #4338ca; }
+      button:disabled { opacity: 0.55; cursor: wait; }
+      .status { margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; line-height: 1.55; display: none; }
+      .status.show { display: block; }
+      .status.ok { background: #f0fdf4; color: var(--ok); border: 1px solid #bbf7d0; }
+      .status.err { background: #fef2f2; color: var(--danger); border: 1px solid #fecaca; }
+      .preview {
+        min-height: 220px; border: 1px dashed #cbd5e1; border-radius: 14px; background: #f8fafc;
+        display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px;
+      }
+      .preview img { max-width: 100%; max-height: 280px; border-radius: 10px; object-fit: contain; }
+      .empty { color: #94a3b8; font-size: 13px; text-align: center; line-height: 1.7; }
+      .meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; margin-top: 8px; }
+      .steps { margin: 0; padding-left: 18px; color: #475569; font-size: 13px; line-height: 1.75; }
+      .steps li { margin-bottom: 4px; }
+      .result-link {
+        display: none; margin-top: 12px; padding: 10px 12px; border-radius: 12px;
+        background: #eef2ff; color: #3730a3; text-decoration: none; font-size: 13px; font-weight: 650;
+        word-break: break-all;
+      }
+      .result-link.show { display: block; }
+      .note { margin-top: 18px; font-size: 12px; color: var(--muted); line-height: 1.7; }
+      @media (max-width: 800px) {
+        .grid { grid-template-columns: 1fr; }
+        .row { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <h1>制作隐藏图</h1>
+          <p>选择封面图和要隐藏的内容，生成后直接下载。</p>
+        </div>
+        <a class="back" href="./">返回查看器</a>
+      </header>
+
+      <div class="grid">
+        <section class="card">
+          <h2>1. 设置图片与内容</h2>
+
+          <label for="carrier">可见封面图 *</label>
+          <input id="carrier" type="file" accept="image/*" />
+          <p class="hint">用户看见的海报/封面。建议使用 JPG 或 PNG。</p>
+
+          <label for="hidden">解锁后显示的文件 *</label>
+          <input id="hidden" type="file" accept="image/*,video/*,audio/*,.pdf,.zip,.txt,.html" />
+          <p class="hint">上传原图后会显示这个内容。图片可以点击预览。</p>
+
+          <label for="caption">说明文字</label>
+          <input id="caption" type="text" maxlength="500" placeholder="例如：上传原图查看隐藏内容" />
+
+          <div class="row">
+            <div>
+              <label for="jump">点击后跳转（可选）</label>
+              <input id="jump" type="url" placeholder="https://example.com/next" />
+            </div>
+            <div>
+              <label for="password">密码（可选）</label>
+              <input id="password" type="password" placeholder="留空则不加密" autocomplete="new-password" />
+            </div>
+          </div>
+          <p class="hint">跳转必须填写完整的 http:// 或 https:// 地址。填写密码后，查看时会要求输入。</p>
+
+          <button id="make" type="button">生成并下载</button>
+          <div id="status" class="status"></div>
+          <a id="resultLink" class="result-link" href="#" download>保存生成图片</a>
+        </section>
+
+        <section class="card">
+          <h2>2. 封面预览</h2>
+          <div class="preview" id="carrierPreview">
+            <div class="empty">尚未选择封面图</div>
+          </div>
+          <div class="meta" id="carrierMeta"></div>
+
+          <h2 style="margin-top: 20px">3. 隐藏内容预览</h2>
+          <div class="preview" id="hiddenPreview">
+            <div class="empty">尚未选择隐藏内容</div>
+          </div>
+          <div class="meta" id="hiddenMeta"></div>
+
+          <div class="note">
+            <ol class="steps">
+              <li>生成并保存图片。</li>
+              <li>在 QQ 中发送时选择“原图”或“文件”，不要让平台压缩。</li>
+              <li>打开发给你的查看器地址，上传这张图片。</li>
+              <li>查看器会显示隐藏内容；如果填写了跳转地址，点击隐藏图片即可打开链接。</li>
+            </ol>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const enc = new TextEncoder();
+      const MARKER = "PASSLOK_BINARY_TAIL";
+
+      const mimeByExt = {
+        jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", gif: "image/gif",
+        webp: "image/webp", avif: "image/avif", bmp: "image/bmp", svg: "image/svg+xml",
+        mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", webm: "video/webm",
+        mkv: "video/x-matroska", avi: "video/x-msvideo", "3gp": "video/3gpp", ts: "video/mp2t",
+        mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", aac: "audio/aac",
+        ogg: "audio/ogg", flac: "audio/flac", pdf: "application/pdf", zip: "application/zip",
+        apk: "application/vnd.android.package-archive", txt: "text/plain", html: "text/html",
+        htm: "text/html"
+      };
+
+      function extOf(name) {
+        const i = String(name || "").lastIndexOf(".");
+        return i >= 0 ? String(name).slice(i + 1).toLowerCase() : "";
+      }
+
+      function mimeFor(file) {
+        return file.type || mimeByExt[extOf(file.name)] || "application/octet-stream";
+      }
+
+      function base64(u8) {
+        let s = "";
+        for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]);
+        return btoa(s);
+      }
+
+      function sizeText(n) {
+        if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(2) + " MB";
+        if (n >= 1024) return (n / 1024).toFixed(1) + " KB";
+        return n + " B";
+      }
+
+      function setStatus(msg, ok) {
+        const el = $("#status");
+        el.textContent = msg;
+        el.className = "status show " + (ok ? "ok" : "err");
+      }
+
+      function clearStatus() {
+        const el = $("#status");
+        el.className = "status";
+        el.textContent = "";
+      }
+
+      function showPreview(kind, file) {
+        const box = $("#" + kind + "Preview");
+        const meta = $("#" + kind + "Meta");
+        box.replaceChildren();
+        const type = mimeFor(file);
+        if (type.startsWith("image/")) {
+          const img = document.createElement("img");
+          img.alt = "预览";
+          img.src = URL.createObjectURL(file);
+          box.append(img);
+        } else {
+          const div = document.createElement("div");
+          div.className = "empty";
+          div.textContent = file.name + "（非图片文件，无法预览）";
+          box.append(div);
+        }
+        meta.textContent = file.name + " · " + sizeText(file.size) + " · " + type;
+      }
+
+      $("#carrier").addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) showPreview("carrier", f);
+      });
+      $("#hidden").addEventListener("change", (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (f) showPreview("hidden", f);
+      });
+
+      async function makeStego(carrierFile, hiddenFile, caption, jump, password) {
+        const carrier = new Uint8Array(await carrierFile.arrayBuffer());
+        let payload = new Uint8Array(await hiddenFile.arrayBuffer());
+        const meta = {
+          plen: 0,
+          files: [{
+            type: mimeFor(hiddenFile),
+            name: hiddenFile.name,
+            size: payload.length
+          }]
+        };
+        if (caption) meta.files[0].cap = caption;
+        if (jump) {
+          meta.files[0].jump = jump;
+          meta.jump = jump;
+        }
+
+        if (password) {
+          if (!globalThis.crypto || !crypto.subtle) throw new Error("当前页面环境不支持 Web Crypto，请使用 https 或 localhost。");
+          const salt = crypto.getRandomValues(new Uint8Array(16));
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const keyMaterial = await crypto.subtle.importKey(
+            "raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]
+          );
+          const key = await crypto.subtle.deriveKey(
+            { name: "PBKDF2", salt, iterations: 200000, hash: "SHA-256" },
+            keyMaterial,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["encrypt"]
+          );
+          const cipher = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, payload);
+          payload = new Uint8Array(cipher);
+          meta.enc = "aes256-gcm";
+          meta.salt = base64(salt);
+          meta.iv = base64(iv);
+        }
+
+        meta.plen = payload.length;
+        const metaBytes = enc.encode(JSON.stringify(meta));
+        if (metaBytes.length > 1024 * 1024) throw new Error("元数据超过 1 MB，请缩短说明文字或文件名。");
+        const len = new Uint8Array(4);
+        new DataView(len.buffer).setUint32(0, metaBytes.length, true);
+        const marker = enc.encode(MARKER);
+
+        const out = new Blob([carrier, marker, len, metaBytes, payload, marker], {
+          type: mimeFor(carrierFile)
+        });
+
+        const dot = carrierFile.name.lastIndexOf(".");
+        const base = dot > 0 ? carrierFile.name.slice(0, dot) : carrierFile.name;
+        const ext = dot > 0 ? carrierFile.name.slice(dot) : "";
+        return { blob: out, name: base + "-unlock" + ext };
+      }
+
+      $("#make").addEventListener("click", async () => {
+        clearStatus();
+        const carrierFile = $("#carrier").files && $("#carrier").files[0];
+        const hiddenFile = $("#hidden").files && $("#hidden").files[0];
+        if (!carrierFile) return setStatus("请先选择可见封面图。", false);
+        if (!hiddenFile) return setStatus("请选择解锁后显示的文件。", false);
+        const jump = $("#jump").value.trim();
+        if (jump && !/^https?:\/\//i.test(jump)) {
+          return setStatus("跳转地址必须是以 http:// 或 https:// 开头的完整地址。", false);
+        }
+
+        const btn = $("#make");
+        btn.disabled = true;
+        btn.textContent = "正在生成…";
+        try {
+          const result = await makeStego(
+            carrierFile,
+            hiddenFile,
+            $("#caption").value.trim(),
+            jump,
+            $("#password").value.trim()
+          );
+          const url = URL.createObjectURL(result.blob);
+          const link = $("#resultLink");
+          link.href = url;
+          link.download = result.name;
+          link.textContent = "保存 " + result.name + " · " + sizeText(result.blob.size);
+          link.classList.add("show");
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = result.name;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setStatus("生成成功，已触发下载。也可以点击下方链接重新保存。", true);
+        } catch (err) {
+          setStatus("生成失败：" + (err && err.message ? err.message : String(err)), false);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = "生成并下载";
+        }
+      });
+    </script>
+  </body>
+</html>
