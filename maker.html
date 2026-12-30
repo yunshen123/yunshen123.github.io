@@ -63,7 +63,15 @@
         min-height: 220px; border: 1px dashed #cbd5e1; border-radius: 14px; background: #f8fafc;
         display: flex; align-items: center; justify-content: center; overflow: hidden; padding: 10px;
       }
+      .preview.multi {
+        flex-wrap: wrap; align-content: flex-start; gap: 10px; max-height: 320px; overflow-y: auto;
+      }
       .preview img { max-width: 100%; max-height: 280px; border-radius: 10px; object-fit: contain; }
+      .preview.multi img { max-width: 120px; max-height: 120px; }
+      .file-chip {
+        font-size: 12px; color: #334155; background: #fff; border: 1px solid var(--line);
+        border-radius: 8px; padding: 6px 8px; max-width: 100%; word-break: break-all;
+      }
       .empty { color: #94a3b8; font-size: 13px; text-align: center; line-height: 1.7; }
       .meta { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; margin-top: 8px; }
       .steps { margin: 0; padding-left: 18px; color: #475569; font-size: 13px; line-height: 1.75; }
@@ -99,9 +107,10 @@
           <input id="carrier" type="file" accept="image/*" />
           <p class="hint">用户看见的海报/封面。建议使用 JPG 或 PNG。</p>
 
-          <label for="hidden">解锁后显示的文件 *</label>
-          <input id="hidden" type="file" accept="image/*,video/*,audio/*,.pdf,.zip,.txt,.html" />
-          <p class="hint">上传原图后会显示这个内容。图片可以点击预览。</p>
+          <label for="hidden">解锁后显示的文件（支持多选）*</label>
+          <!-- 加上 multiple 支持批量多选 -->
+          <input id="hidden" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.zip,.txt,.html" />
+          <p class="hint">可按住 Ctrl/Shift 或在手机相册中多选多个文件，上传原图后会一并打包。</p>
 
           <label for="caption">说明文字</label>
           <input id="caption" type="text" maxlength="500" placeholder="例如：上传原图查看隐藏内容" />
@@ -131,7 +140,7 @@
           <div class="meta" id="carrierMeta"></div>
 
           <h2 style="margin-top: 20px">3. 隐藏内容预览</h2>
-          <div class="preview" id="hiddenPreview">
+          <div class="preview multi" id="hiddenPreview">
             <div class="empty">尚未选择隐藏内容</div>
           </div>
           <div class="meta" id="hiddenMeta"></div>
@@ -197,53 +206,107 @@
         el.textContent = "";
       }
 
-      function showPreview(kind, file) {
-        const box = $("#" + kind + "Preview");
-        const meta = $("#" + kind + "Meta");
+      function showCarrierPreview(file) {
+        const box = $("#carrierPreview");
+        const meta = $("#carrierMeta");
+        box.classList.remove("multi");
         box.replaceChildren();
         const type = mimeFor(file);
         if (type.startsWith("image/")) {
           const img = document.createElement("img");
-          img.alt = "预览";
+          img.alt = "封面预览";
           img.src = URL.createObjectURL(file);
           box.append(img);
         } else {
           const div = document.createElement("div");
           div.className = "empty";
-          div.textContent = file.name + "（非图片文件，无法预览）";
+          div.textContent = file.name + "（非图片文件）";
           box.append(div);
         }
         meta.textContent = file.name + " · " + sizeText(file.size) + " · " + type;
       }
 
+      // 批量预览多个隐藏文件
+      function showHiddenPreview(files) {
+        const box = $("#hiddenPreview");
+        const meta = $("#hiddenMeta");
+        box.classList.add("multi");
+        box.replaceChildren();
+
+        let totalSize = 0;
+        files.forEach((file) => {
+          totalSize += file.size;
+          const type = mimeFor(file);
+          if (type.startsWith("image/")) {
+            const img = document.createElement("img");
+            img.alt = file.name;
+            img.title = file.name;
+            img.src = URL.createObjectURL(file);
+            box.append(img);
+          } else {
+            const chip = document.createElement("div");
+            chip.className = "file-chip";
+            chip.textContent = `${file.name} (${sizeText(file.size)})`;
+            box.append(chip);
+          }
+        });
+
+        meta.textContent = `共 ${files.length} 个文件 · 总计 ${sizeText(totalSize)}`;
+      }
+
       $("#carrier").addEventListener("change", (e) => {
         const f = e.target.files && e.target.files[0];
-        if (f) showPreview("carrier", f);
-      });
-      $("#hidden").addEventListener("change", (e) => {
-        const f = e.target.files && e.target.files[0];
-        if (f) showPreview("hidden", f);
+        if (f) showCarrierPreview(f);
       });
 
-      async function makeStego(carrierFile, hiddenFile, caption, jump, password) {
+      $("#hidden").addEventListener("change", (e) => {
+        const files = Array.from(e.target.files || []);
+        if (files.length) showHiddenPreview(files);
+      });
+
+      // 支持传入 File[] 批量打包
+      async function makeStego(carrierFile, hiddenFiles, caption, jump, password) {
         const carrier = new Uint8Array(await carrierFile.arrayBuffer());
-        let payload = new Uint8Array(await hiddenFile.arrayBuffer());
-        const meta = {
-          plen: 0,
-          files: [{
-            type: mimeFor(hiddenFile),
-            name: hiddenFile.name,
-            size: payload.length
-          }]
-        };
-        if (caption) meta.files[0].cap = caption;
-        if (jump) {
-          meta.files[0].jump = jump;
-          meta.jump = jump;
+
+        const chunks = [];
+        const fileEntries = [];
+        let offset = 0;
+
+        for (const file of hiddenFiles) {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          chunks.push(bytes);
+
+          const entry = {
+            type: mimeFor(file),
+            name: file.name,
+            size: bytes.length,
+            offset
+          };
+          if (caption) entry.cap = caption;
+          if (jump) entry.jump = jump;
+
+          fileEntries.push(entry);
+          offset += bytes.length;
         }
 
+        // 合并所有隐藏文件字节
+        let payload = new Uint8Array(offset);
+        let cursor = 0;
+        for (const chunk of chunks) {
+          payload.set(chunk, cursor);
+          cursor += chunk.length;
+        }
+
+        const meta = {
+          plen: 0,
+          files: fileEntries
+        };
+        if (jump) meta.jump = jump;
+
         if (password) {
-          if (!globalThis.crypto || !crypto.subtle) throw new Error("当前页面环境不支持 Web Crypto，请使用 https 或 localhost。");
+          if (!globalThis.crypto || !crypto.subtle) {
+            throw new Error("当前页面环境不支持 Web Crypto，请使用 https 或 localhost。");
+          }
           const salt = crypto.getRandomValues(new Uint8Array(16));
           const iv = crypto.getRandomValues(new Uint8Array(12));
           const keyMaterial = await crypto.subtle.importKey(
@@ -265,7 +328,9 @@
 
         meta.plen = payload.length;
         const metaBytes = enc.encode(JSON.stringify(meta));
-        if (metaBytes.length > 1024 * 1024) throw new Error("元数据超过 1 MB，请缩短说明文字或文件名。");
+        if (metaBytes.length > 1024 * 1024) {
+          throw new Error("元数据超过 1 MB，请减少文件数量或缩短文件名/说明文字。");
+        }
         const len = new Uint8Array(4);
         new DataView(len.buffer).setUint32(0, metaBytes.length, true);
         const marker = enc.encode(MARKER);
@@ -283,9 +348,10 @@
       $("#make").addEventListener("click", async () => {
         clearStatus();
         const carrierFile = $("#carrier").files && $("#carrier").files[0];
-        const hiddenFile = $("#hidden").files && $("#hidden").files[0];
+        const hiddenFiles = Array.from(($("#hidden").files) || []);
         if (!carrierFile) return setStatus("请先选择可见封面图。", false);
-        if (!hiddenFile) return setStatus("请选择解锁后显示的文件。", false);
+        if (!hiddenFiles.length) return setStatus("请至少选择一个解锁后显示的文件。", false);
+
         const jump = $("#jump").value.trim();
         if (jump && !/^https?:\/\//i.test(jump)) {
           return setStatus("跳转地址必须是以 http:// 或 https:// 开头的完整地址。", false);
@@ -297,7 +363,7 @@
         try {
           const result = await makeStego(
             carrierFile,
-            hiddenFile,
+            hiddenFiles,
             $("#caption").value.trim(),
             jump,
             $("#password").value.trim()
@@ -306,7 +372,7 @@
           const link = $("#resultLink");
           link.href = url;
           link.download = result.name;
-          link.textContent = "保存 " + result.name + " · " + sizeText(result.blob.size);
+          link.textContent = `保存 ${result.name}（含 ${hiddenFiles.length} 个隐藏文件）· ${sizeText(result.blob.size)}`;
           link.classList.add("show");
           const a = document.createElement("a");
           a.href = url;
@@ -314,7 +380,7 @@
           document.body.append(a);
           a.click();
           a.remove();
-          setStatus("生成成功，已触发下载。也可以点击下方链接重新保存。", true);
+          setStatus(`生成成功（已打包 ${hiddenFiles.length} 个文件），已触发下载。`, true);
         } catch (err) {
           setStatus("生成失败：" + (err && err.message ? err.message : String(err)), false);
         } finally {
